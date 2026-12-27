@@ -8,7 +8,11 @@ import '../../core/models.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/shell.dart';
+import '../../core/widgets/check_dialog.dart';
+import '../../core/commerce.dart';
 import '../shop_detail/details.dart';
+import 'sync_all.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard(this.journal, {super.key, this.restoredShopId});
@@ -66,9 +70,27 @@ class _DashboardState extends State<Dashboard> {
     opening = true;
     focus.unfocus();
     try {
-      await journal.checkIn(shop.id);
+      final current = journal.active;
+      if (current?.id != shop.id) {
+        final confirmed = await confirmStore(
+          context,
+          current: current,
+          next: shop,
+        );
+        if (!mounted || !confirmed) return;
+      }
+      await journal.checkIn(shop.id, replacing: current?.sessionId);
       if (!mounted) return;
+      if (journal.active?.id != shop.id) throw const StaleSession();
       await _showDetails(shop.id);
+    } on StaleSession {
+      if (mounted) {
+        notice(
+          context,
+          'The active store changed. Please review your check-in.',
+          error: true,
+        );
+      }
     } catch (_) {
       if (mounted) {
         notice(
@@ -93,7 +115,7 @@ class _DashboardState extends State<Dashboard> {
       final shops = journal.shops
           .where(
             (s) =>
-                (filter == 0 || (filter == 1 ? s.today : s.pending > 0)) &&
+                (filter == 0 || (filter == 1 ? s.today : s.totalPending > 0)) &&
                 '${s.name} ${s.area}'.toLowerCase().contains(term),
           )
           .toList();
@@ -105,11 +127,11 @@ class _DashboardState extends State<Dashboard> {
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: 'Search shops or areas',
-          prefixIcon: const Icon(LucideIcons.search, size: 19, color: muted),
+          prefixIcon: Icon(LucideIcons.search, size: 19, color: context.sub),
           suffixIcon: query.text.isNotEmpty
               ? IconButton(
                   tooltip: 'Clear search',
-                  icon: const Icon(LucideIcons.x, size: 18),
+                  icon: Icon(LucideIcons.x, size: 18),
                   onPressed: () {
                     query.clear();
                     change(filter);
@@ -124,7 +146,7 @@ class _DashboardState extends State<Dashboard> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      border: Border.all(color: rule),
+                      border: Border.all(color: context.line),
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text('/', style: mono(13)),
@@ -135,11 +157,11 @@ class _DashboardState extends State<Dashboard> {
       );
       final tabs = _Filters(filter, change);
       final count = roomy ? 2 : 1;
-      final next = shops.where((shop) => !shop.today).firstOrNull;
+      final next =
+          journal.active ?? shops.where((shop) => !shop.today).firstOrNull;
       final showNext =
-          width <= 650 &&
-          filter == 0 &&
-          term.isEmpty &&
+          width <= 700 &&
+          (journal.active != null || (filter == 0 && term.isEmpty)) &&
           MediaQuery.viewInsetsOf(context).bottom == 0 &&
           MediaQuery.sizeOf(context).height > 550;
       return CallbackShortcuts(
@@ -175,7 +197,14 @@ class _DashboardState extends State<Dashboard> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _RouteHeader(journal),
+                      _RouteHeader(
+                        journal,
+                        () => syncDashboard(this.context, journal),
+                      ),
+                      if (width > 700 && journal.active != null) ...[
+                        const SizedBox(height: 20),
+                        _NextStop(next!, () => open(next)),
+                      ],
                       SizedBox(height: roomy ? 30 : 22),
                       if (roomy)
                         Row(
@@ -194,15 +223,15 @@ class _DashboardState extends State<Dashboard> {
                           Expanded(child: tabs),
                           if (roomy) ...[
                             const SizedBox(width: 20),
-                            const Icon(
+                            Icon(
                               LucideIcons.arrowDownWideNarrow,
                               size: 16,
-                              color: muted,
+                              color: context.sub,
                             ),
                             const SizedBox(width: 7),
                             Text(
                               'Nearest first',
-                              style: label(13, color: muted),
+                              style: label(13, color: context.sub),
                             ),
                           ],
                         ],
@@ -216,7 +245,7 @@ class _DashboardState extends State<Dashboard> {
                     padding: const EdgeInsets.only(top: 48),
                     child: Column(
                       children: [
-                        const Icon(LucideIcons.searchX, size: 34, color: muted),
+                        Icon(LucideIcons.searchX, size: 34, color: context.sub),
                         const SizedBox(height: 16),
                         Text(
                           term.isNotEmpty
@@ -240,7 +269,7 @@ class _DashboardState extends State<Dashboard> {
                 final start = (index - 1) * count;
                 Widget card(int i) => _ShopCard(shops[i], () => open(shops[i]));
                 return Padding(
-                  padding: EdgeInsets.only(bottom: roomy ? 17 : 14),
+                  padding: EdgeInsets.only(bottom: roomy ? 22 : 17),
                   child: roomy
                       ? IntrinsicHeight(
                           child: Row(
@@ -276,9 +305,10 @@ class _NextStop extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 360;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: white,
-        border: Border(top: BorderSide(color: ink, width: 1.25)),
+      decoration: BoxDecoration(
+        color: context.card,
+        borderRadius: BorderRadius.circular(compact ? 0 : 16),
+        border: Border.all(color: context.line),
       ),
       child: SafeArea(
         top: false,
@@ -292,8 +322,10 @@ class _NextStop extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Next stop · ${shop.distance}',
-                      style: mono(11.5, color: muted),
+                      shop.checkedIn != null
+                          ? 'Checked in · ${clockText(shop.checkedIn!)}'
+                          : 'Next stop · ${shop.distance}',
+                      style: mono(11.5, color: context.sub),
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -309,8 +341,10 @@ class _NextStop extends StatelessWidget {
               SizedBox(
                 width: 125,
                 child: JournalButton(
-                  'Check in',
-                  LucideIcons.mapPinCheck,
+                  shop.checkedIn != null ? 'Resume' : 'Check in',
+                  shop.checkedIn != null
+                      ? LucideIcons.arrowRight
+                      : LucideIcons.mapPinCheck,
                   onTap,
                   primary: true,
                 ),
@@ -324,7 +358,8 @@ class _NextStop extends StatelessWidget {
 }
 
 class _RouteHeader extends StatelessWidget {
-  const _RouteHeader(this.journal);
+  const _RouteHeader(this.journal, this.onSync);
+  final VoidCallback onSync;
   final Journal journal;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -334,7 +369,10 @@ class _RouteHeader extends StatelessWidget {
       final largeType = MediaQuery.textScalerOf(context).scale(14) > 17;
       final total = journal.shops.length;
       return DecoratedBox(
-        decoration: surface(color: forest, corner: 19),
+        decoration: context.surface(
+          color: context.dark ? const Color(0xFF1A3831) : forest,
+          corner: 22,
+        ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(19),
           child: Stack(
@@ -370,11 +408,7 @@ class _RouteHeader extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          LucideIcons.calendarDays,
-                          color: straw,
-                          size: 15,
-                        ),
+                        Icon(LucideIcons.calendarDays, color: straw, size: 15),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
@@ -401,7 +435,7 @@ class _RouteHeader extends StatelessWidget {
                         color: white,
                       ),
                     ),
-                    SizedBox(height: wide ? 17 : 16),
+                    SizedBox(height: wide ? 12 : 10),
                     Wrap(
                       spacing: wide
                           ? 18
@@ -433,30 +467,10 @@ class _RouteHeader extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (!largeType)
-                          Container(
-                            width: 1,
-                            height: 17,
-                            color: const Color(0xFF628177),
-                          ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              LucideIcons.refreshCw,
-                              size: 14,
-                              color: straw,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${journal.pending} pending sync',
-                              style: label(wide ? 15 : 13, color: straw),
-                            ),
-                          ],
-                        ),
+                        SyncAllButton(journal, wide: wide, onSync: onSync),
                       ],
                     ),
-                    const SizedBox(height: 13),
+                    const SizedBox(height: 10),
                     SizedBox(
                       width: wide ? box.maxWidth * .42 : null,
                       child: Row(
@@ -481,7 +495,7 @@ class _RouteHeader extends StatelessWidget {
                       const SizedBox(height: 11),
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             LucideIcons.shieldCheck,
                             size: 14,
                             color: Color(0xFFB8DFCF),
@@ -535,11 +549,11 @@ class _Filters extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                       side: BorderSide(
-                        color: selected == i ? forest : const Color(0xFFBFC4BD),
+                        color: selected == i ? context.selected : context.line,
                         width: 1.15,
                       ),
                     ),
-                    color: selected == i ? forest : white,
+                    color: selected == i ? context.selected : context.card,
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => onChanged(i),
@@ -563,7 +577,7 @@ class _Filters extends StatelessWidget {
                                   LucideIcons.refreshCw,
                                 ][i],
                                 size: 16,
-                                color: selected == i ? white : forest,
+                                color: selected == i ? white : context.accent,
                               ),
                               const SizedBox(width: 8),
                             ],
@@ -581,7 +595,7 @@ class _Filters extends StatelessWidget {
                                       : small
                                       ? 12.8
                                       : 14,
-                                  color: selected == i ? white : forest,
+                                  color: selected == i ? white : context.accent,
                                 ),
                               ),
                             ),
@@ -611,7 +625,7 @@ class _ShopCard extends StatelessWidget {
       button: true,
       hint: 'Check in and view visit history',
       child: DecoratedBox(
-        decoration: surface(),
+        decoration: context.surface(active: shop.checkedIn != null),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -619,7 +633,7 @@ class _ShopCard extends StatelessWidget {
             onTap: onTap,
             hoverColor: const Color(0x0F1E3A34),
             child: Padding(
-              padding: EdgeInsets.all(small ? 13 : 18),
+              padding: EdgeInsets.all(small ? 17 : 23),
               child: Row(
                 children: [
                   ShopStamp(
@@ -630,20 +644,20 @@ class _ShopCard extends StatelessWidget {
                         ? 64
                         : 78,
                   ),
-                  SizedBox(width: small ? 12 : 16),
+                  SizedBox(width: small ? 14 : 20),
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(shop.name, style: heading(small ? 17 : 19.5)),
+                        Text(shop.name, style: heading(small ? 18 : 20.5)),
                         const SizedBox(height: 5),
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               LucideIcons.mapPin,
                               size: 14,
-                              color: brick,
+                              color: context.signal,
                             ),
                             const SizedBox(width: 4),
                             Flexible(
@@ -651,22 +665,30 @@ class _ShopCard extends StatelessWidget {
                                 '${shop.area}  ·  ${shop.distance}',
                                 style: label(
                                   13.5,
-                                  color: muted,
+                                  color: context.sub,
                                   weight: FontWeight.w500,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 11),
+                        const SizedBox(height: 14),
                         Wrap(
                           spacing: 9,
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            StatusPill(shop.sync),
+                            if (shop.checkedIn != null)
+                              Text(
+                                'Checked in',
+                                style: label(13, color: context.success),
+                              ),
+                            StatusPill(shop.dashboardStatus),
                             if (shop.draft)
-                              Text('Draft', style: label(12, color: brick))
+                              Text(
+                                'Draft',
+                                style: label(12, color: context.signal),
+                              )
                             else if (shop.visited != null)
                               Text(
                                 shop.today
@@ -680,7 +702,11 @@ class _ShopCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(LucideIcons.chevronRight, size: 20, color: forest),
+                  Icon(
+                    LucideIcons.chevronRight,
+                    size: 20,
+                    color: context.accent,
+                  ),
                 ],
               ),
             ),

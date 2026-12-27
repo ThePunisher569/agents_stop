@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/commerce.dart';
 import '../../core/database/journal_db.dart';
 import '../../core/models.dart';
 import '../../core/theme.dart';
@@ -38,7 +41,70 @@ class VisitForm extends StatefulWidget {
   State<VisitForm> createState() => _VisitFormState();
 }
 
-class _VisitFormState extends State<VisitForm> {
+class _VisitFormState extends State<VisitForm> with WidgetsBindingObserver {
+  Timer? _debounce;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _savePendingNote();
+  }
+
+  void _noteChanged(String _) {
+    final first = _debounce == null;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 700), _savePendingNote);
+    // Hide the previous confirmation once. The field manages subsequent edits.
+    if (first) setState(() => error = null);
+  }
+
+  void _savePendingNote() {
+    if (_debounce != null) changed();
+  }
+
+  Future<void> _close() async {
+    if (saving || picking || _closing) return;
+    _closing = true;
+    if (writeFailed && !writing) {
+      changed(imageChanged: true);
+    } else {
+      _savePendingNote();
+    }
+    await writes;
+    if (!mounted) return;
+    _closing = false;
+    if (_debounce != null) return;
+    if (writeFailed) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Draft could not be saved'),
+          content: const Text(
+            'Check available storage and try again. Closing now will discard unsaved changes.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Discard changes'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || discard != true) return;
+    }
+    Navigator.pop(context);
+  }
+
   late final note = TextEditingController(text: widget.initial.note);
   late String? outcome = widget.initial.outcome;
   late Uint8List? image = widget.initial.image;
@@ -51,11 +117,15 @@ class _VisitFormState extends State<VisitForm> {
   Draft get draft => Draft(note: note.text, outcome: outcome, image: image);
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _debounce?.cancel();
     note.dispose();
     super.dispose();
   }
 
   void changed({bool imageChanged = false}) {
+    _debounce?.cancel();
+    _debounce = null;
     pending = draft;
     imageDirty |= imageChanged;
     setState(() => error = null);
@@ -64,7 +134,7 @@ class _VisitFormState extends State<VisitForm> {
     writes = _flush(widget.db, widget.shop.id);
   }
 
-  // Save immediately. While SQLite is busy, only the latest edit needs a
+  // While SQLite is busy, only the latest committed edit needs a
   // follow-up write. Keep the photo flag even if the next change is text.
   Future<void> _flush(JournalDb db, int id) async {
     while (pending != null) {
@@ -84,12 +154,14 @@ class _VisitFormState extends State<VisitForm> {
   }
 
   Future<void> pick(ImageSource source) async {
+    if (_closing || saving || picking) return;
     final db = widget.db;
     setState(() {
       picking = true;
       error = null;
     });
     try {
+      _savePendingNote();
       // The web file input needs the user's original activation.
       if (!kIsWeb) {
         await writes;
@@ -130,17 +202,26 @@ class _VisitFormState extends State<VisitForm> {
   }
 
   Future<void> submit() async {
-    if (saving || picking) return;
+    if (saving || picking || _closing) return;
     if (outcome == null) {
       setState(() => error = 'Choose a visit outcome to continue.');
       return;
     }
+    _savePendingNote();
     setState(() => saving = true);
     try {
       await writes;
       if (!mounted) return;
       await widget.db.submit(widget.shop, draft);
       if (mounted) Navigator.pop(context, true);
+    } on StaleSession {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error =
+              'This check-in has ended. Check back in to resume your draft.';
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -156,14 +237,17 @@ class _VisitFormState extends State<VisitForm> {
   Widget build(BuildContext context) {
     final busy = saving || picking;
     return PopScope(
-      canPop: !busy && !writing,
+      canPop: !busy && !writing && _debounce == null && !writeFailed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PanelTitle('Log new visit', disabled: busy || writing),
+            PanelTitle('Log new visit', disabled: busy, onClose: _close),
             Flexible(
               child: SingleChildScrollView(
                 child: AbsorbPointer(
@@ -173,16 +257,16 @@ class _VisitFormState extends State<VisitForm> {
                     children: [
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             LucideIcons.store,
                             size: 17,
-                            color: forest,
+                            color: context.accent,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               widget.shop.name,
-                              style: label(15, color: forest),
+                              style: label(15, color: context.accent),
                             ),
                           ),
                         ],
@@ -194,8 +278,8 @@ class _VisitFormState extends State<VisitForm> {
                       ),
                       const SizedBox(height: 5),
                       Wrap(
-                        spacing: 8,
-                        runSpacing: 2,
+                        spacing: 10,
+                        runSpacing: 6,
                         children: [
                           for (final choice in outcomes)
                             ChoiceChip(
@@ -203,19 +287,21 @@ class _VisitFormState extends State<VisitForm> {
                               selected: choice == outcome,
                               labelStyle: label(
                                 13.5,
-                                color: choice == outcome ? white : forest,
+                                color: choice == outcome
+                                    ? white
+                                    : context.accent,
                               ),
-                              backgroundColor: white,
-                              selectedColor: forest,
+                              backgroundColor: context.card,
+                              selectedColor: context.selected,
                               checkmarkColor: white,
                               side: BorderSide(
                                 color: choice == outcome
-                                    ? forest
-                                    : const Color(0xFFBFC4BD),
+                                    ? context.selected
+                                    : context.line,
                               ),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 10,
+                                horizontal: 7,
+                                vertical: 12,
                               ),
                               onSelected: (selected) {
                                 outcome = selected ? choice : null;
@@ -224,20 +310,20 @@ class _VisitFormState extends State<VisitForm> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 21),
                       Text('Note', style: label(15, weight: FontWeight.w700)),
                       const SizedBox(height: 8),
                       TextField(
                         controller: note,
                         enabled: !saving,
-                        onChanged: (_) => changed(),
-                        minLines: 3,
+                        onChanged: _noteChanged,
+                        minLines: 4,
                         maxLines: 6,
                         decoration: const InputDecoration(
                           hintText: 'Add observations or a next step…',
                         ),
                       ),
-                      const SizedBox(height: 17),
+                      const SizedBox(height: 22),
                       Text(
                         'Shopfront photo (optional)',
                         style: label(15, weight: FontWeight.w700),
@@ -300,19 +386,24 @@ class _VisitFormState extends State<VisitForm> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   error ?? 'Draft could not be saved. Check available storage.',
-                  style: label(14, color: brick),
+                  style: label(14, color: context.signal),
                 ),
               )
-            else if (!draft.empty)
+            else
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  picking
-                      ? 'Preparing photo…'
-                      : writing
-                      ? 'Saving draft…'
-                      : 'Draft saved locally',
-                  style: label(12, color: emerald),
+                // Keep the footer height fixed. Announce only a completed write.
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Text(
+                    picking
+                        ? 'Preparing photo…'
+                        : _debounce != null || draft.empty || writing
+                        ? ' '
+                        : 'Draft saved locally',
+                    style: label(12, color: context.success),
+                  ),
                 ),
               ),
             JournalButton(

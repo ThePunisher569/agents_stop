@@ -35,10 +35,19 @@ class Shop {
       area = row['area'] as String,
       address = row['address'] as String,
       distance = row['distance_label'] as String,
-      checkedIn = fromMillis(row['last_checkin_at']),
+      checkedIn = fromMillis(row['active_since']),
+      sessionId = row['session_id'] as String?,
       visited = fromMillis(row['last_visit']),
       today = row['today'] == 1,
       draft = row['draft'] == 1,
+      agentId = row['agent_id'] as int?,
+      changesPending = row['changes_pending'] as int,
+      changeStatus = switch (row['change_priority']) {
+        4 => SyncState.syncing,
+        3 => SyncState.failed,
+        2 => SyncState.saved,
+        _ => null,
+      },
       pending = row['pending'] as int,
       sync = switch (row['priority']) {
         4 => SyncState.syncing,
@@ -47,9 +56,23 @@ class Shop {
         1 => SyncState.synced,
         _ => null,
       };
-  final int id, pending;
+  final int id, pending, changesPending;
+  final int? agentId;
+  final SyncState? changeStatus;
+  int get totalPending => pending + changesPending;
+  SyncState? get dashboardStatus {
+    if (sync == SyncState.syncing || changeStatus == SyncState.syncing) {
+      return SyncState.syncing;
+    }
+    if (sync == SyncState.failed || changeStatus == SyncState.failed) {
+      return SyncState.failed;
+    }
+    return changeStatus ?? sync;
+  }
+
   final String name, owner, area, address, distance;
   final DateTime? checkedIn, visited;
+  final String? sessionId;
   final bool today, draft;
   final SyncState? sync;
 }

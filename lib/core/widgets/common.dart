@@ -2,10 +2,8 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../journal.dart';
 import '../models.dart';
 import '../theme.dart';
-import 'artwork.dart';
 
 String clockText(DateTime time) => DateFormat('HH:mm').format(time);
 String dayTime(DateTime time) {
@@ -40,169 +38,13 @@ void notice(
   );
 }
 
-class Shell extends StatelessWidget {
-  const Shell({
-    super.key,
-    required this.journal,
-    required this.child,
-    this.bottom,
-    this.detail = false,
-  });
-  final Journal journal;
-  final Widget child;
-  final Widget? bottom;
-  final bool detail;
-  @override
-  Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width > 650;
-    final online = journal.sync.online;
-    return Scaffold(
-      bottomNavigationBar: bottom,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Container(
-              decoration: const BoxDecoration(
-                color: paper,
-                border: Border(bottom: BorderSide(color: Color(0xFFD9D7CD))),
-              ),
-              alignment: Alignment.center,
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 1000),
-                padding: EdgeInsets.symmetric(
-                  horizontal: wide ? 20 : 14,
-                  vertical: wide ? 11 : 6,
-                ),
-                child: Row(
-                  children: [
-                    if (detail) ...[
-                      IconButton(
-                        tooltip: 'Back to shops',
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(LucideIcons.arrowLeft),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Shop details',
-                          style: heading(wide ? 23 : 19),
-                        ),
-                      ),
-                    ] else ...[
-                      CustomPaint(
-                        size: Size.square(wide ? 40 : 34),
-                        painter: const Mark(),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Field Journal',
-                            style: heading(wide ? 26 : 22),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (wide) ...[
-                      const Icon(
-                        LucideIcons.shieldCheck,
-                        size: 17,
-                        color: emerald,
-                      ),
-                      const SizedBox(width: 6),
-                      Text('Saved locally', style: label(13, color: emerald)),
-                      Container(
-                        height: 23,
-                        width: 1,
-                        color: const Color(0xFFCCCFC7),
-                        margin: const EdgeInsets.symmetric(horizontal: 20),
-                      ),
-                    ],
-                    Tooltip(
-                      message: 'Simulate network availability',
-                      child: Semantics(
-                        toggled: online,
-                        button: true,
-                        child: InkWell(
-                          onTap: journal.toggle,
-                          borderRadius: radius,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(width: 5),
-                                Icon(
-                                  online
-                                      ? LucideIcons.wifi
-                                      : LucideIcons.wifiOff,
-                                  color: online ? emerald : brick,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  online ? 'Online' : 'No signal',
-                                  style: label(14),
-                                ),
-                                const SizedBox(width: 10),
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  width: 40,
-                                  height: 24,
-                                  padding: const EdgeInsets.all(3),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(20),
-                                    color: online ? emerald : muted,
-                                  ),
-                                  child: AnimatedAlign(
-                                    duration: const Duration(milliseconds: 180),
-                                    alignment: online
-                                        ? Alignment.centerRight
-                                        : Alignment.centerLeft,
-                                    child: const DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: white,
-                                      ),
-                                      child: SizedBox.square(dimension: 18),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1000),
-                  child: child,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class StatusPill extends StatelessWidget {
   const StatusPill(this.state, {super.key, this.code});
   final SyncState? state;
   final int? code;
   @override
   Widget build(BuildContext context) {
-    final (fg, bg, icon) = switch (state) {
+    final (base, tint, icon) = switch (state) {
       SyncState.synced => (
         emerald,
         const Color(0xFFE2F4EA),
@@ -225,8 +67,18 @@ class StatusPill extends StatelessWidget {
       ),
       null => (muted, const Color(0xFFF0F1EE), LucideIcons.circleDashed),
     };
+    final fg = context.dark
+        ? switch (state) {
+            SyncState.synced => context.success,
+            SyncState.saved => straw,
+            SyncState.failed => const Color(0xFFFFA69A),
+            SyncState.syncing => const Color(0xFF9CBFFF),
+            null => context.sub,
+          }
+        : base;
+    final bg = context.dark ? fg.withValues(alpha: .12) : tint;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
@@ -271,7 +123,7 @@ class JournalButton extends StatelessWidget {
   final bool primary, busy;
   @override
   Widget build(BuildContext context) {
-    final bg = primary ? brick : forest;
+    final bg = primary ? brick : context.selected;
     return SizedBox(
       width: double.infinity,
       child: FilledButton.icon(
@@ -302,17 +154,18 @@ Future<T?> panel<T>(
   BuildContext context,
   Widget child, {
   double maxWidth = 550,
+  bool enableDrag = true,
 }) {
   if (MediaQuery.sizeOf(context).width > 650) {
     return showDialog<T>(
       context: context,
       builder: (_) => Dialog(
-        backgroundColor: white,
+        backgroundColor: context.card,
         insetPadding: const EdgeInsets.all(24),
         clipBehavior: Clip.antiAlias,
-        shape: const RoundedRectangleBorder(
-          borderRadius: radius,
-          side: cardEdge,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: context.line),
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
@@ -324,8 +177,9 @@ Future<T?> panel<T>(
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    enableDrag: enableDrag,
     useSafeArea: true,
-    backgroundColor: white,
+    backgroundColor: context.card,
     showDragHandle: false,
     builder: (context) => Padding(
       padding: MediaQuery.viewInsetsOf(context),
@@ -335,16 +189,22 @@ Future<T?> panel<T>(
 }
 
 class PanelTitle extends StatelessWidget {
-  const PanelTitle(this.title, {super.key, this.disabled = false});
+  const PanelTitle(
+    this.title, {
+    super.key,
+    this.disabled = false,
+    this.onClose,
+  });
+  final VoidCallback? onClose;
   final String title;
   final bool disabled;
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Expanded(child: Text(title, style: heading(23))),
+      Expanded(child: Text(title, style: heading(24))),
       IconButton(
         tooltip: 'Close',
-        onPressed: disabled ? null : () => Navigator.pop(context),
+        onPressed: disabled ? null : onClose ?? () => Navigator.pop(context),
         icon: const Icon(LucideIcons.x, size: 21),
       ),
     ],

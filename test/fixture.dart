@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 Future<Journal> fixture({
   String name = inMemoryDatabasePath,
   OutcomeProvider? respond,
+  bool checkedIn = true,
 }) async {
   sqfliteFfiInit();
   final store = await JournalDb.open(
@@ -24,12 +25,31 @@ Future<Journal> fixture({
       'distance_meters': id * 50,
       'owner_name': 'Sam',
     });
-    await journal.checkIn(id);
   }
+  // The fixture shops and their owners are preloaded reference data.
+  await store.db.delete('sync_records');
+  await journal.checkIn(1);
   await store.submit(
     journal.shop(1),
     const Draft(outcome: 'Order Placed', note: 'Test visit'),
   );
   await journal.refresh(1);
+  if (!checkedIn) await journal.checkOut(journal.shop(1));
   return journal;
+}
+
+// Reconstruct the old schema from a disposable test database.
+Future<void> removeSyncSchema(JournalDb store) async {
+  final db = store.db;
+  final triggers = await db.rawQuery(
+    "SELECT name FROM sqlite_master WHERE type='trigger'",
+  );
+  for (final row in triggers) {
+    await db.execute("DROP TRIGGER ${row['name']}");
+  }
+  await db.execute('ALTER TABLE visits DROP COLUMN agent_id');
+  await db.execute('ALTER TABLE store_sessions DROP COLUMN agent_id');
+  for (final table in ['staff', 'agents', 'sync_records']) {
+    await db.execute('DROP TABLE $table');
+  }
 }

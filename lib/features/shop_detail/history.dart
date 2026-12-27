@@ -68,9 +68,11 @@ class _VisitCardState extends State<VisitCard> {
   }
 
   Widget _thumb() {
-    const empty = ColoredBox(
-      color: paper,
-      child: Center(child: Icon(LucideIcons.image, size: 24, color: muted)),
+    final empty = ColoredBox(
+      color: context.soft,
+      child: Center(
+        child: Icon(LucideIcons.image, size: 24, color: context.sub),
+      ),
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(11),
@@ -108,11 +110,11 @@ class _VisitCardState extends State<VisitCard> {
   @override
   Widget build(BuildContext context) {
     final failed = v.status == SyncState.failed;
-    final fix = failed && v.code! < 500;
+    final fix = failed && (v.code ?? 500) < 500;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(17),
-      decoration: surface(),
+      padding: const EdgeInsets.all(21),
+      decoration: context.surface(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -131,13 +133,13 @@ class _VisitCardState extends State<VisitCard> {
                       ),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(6),
-                        color: paper,
+                        color: context.soft,
                       ),
                       child: Text(
                         v.outcome,
                         style: label(
                           14.5,
-                          color: forest,
+                          color: context.accent,
                           weight: FontWeight.w700,
                         ),
                       ),
@@ -156,7 +158,7 @@ class _VisitCardState extends State<VisitCard> {
               style: label(15, weight: FontWeight.w400).copyWith(height: 1.5),
             ),
           ],
-          const Divider(height: 28, color: rule),
+          Divider(height: 34, color: context.line),
           Wrap(
             spacing: 10,
             runSpacing: 5,
@@ -165,7 +167,10 @@ class _VisitCardState extends State<VisitCard> {
               StatusPill(v.status, code: v.code),
               if (v.synced != null) Text(dayTime(v.synced!), style: mono(11.5)),
               if (failed) ...[
-                Text('Retry #${v.retries}', style: mono(12, color: brick)),
+                Text(
+                  'Retry #${v.retries}',
+                  style: mono(12, color: context.signal),
+                ),
                 TextButton.icon(
                   onPressed: fix ? widget.onEdit : widget.onRetry,
                   icon: Icon(
@@ -208,7 +213,7 @@ class _EditNoteState extends State<EditNote> {
         const PanelTitle('Edit & retry'),
         Text(
           '${widget.visit.outcome} · ${dayTime(widget.visit.time)}',
-          style: label(14, color: muted),
+          style: label(14, color: context.sub),
         ),
         const SizedBox(height: 18),
         TextField(

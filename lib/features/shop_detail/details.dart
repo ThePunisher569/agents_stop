@@ -2,6 +2,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/journal.dart';
+import '../../core/commerce.dart';
+import '../../core/widgets/shell.dart';
+import '../../core/widgets/tabs.dart';
+import '../../core/widgets/check_dialog.dart';
+import '../basket/products.dart';
 import '../../core/models.dart';
 import '../../core/network/sync_service.dart';
 import '../../core/theme.dart';
@@ -25,6 +30,31 @@ class _DetailsState extends State<Details> {
   int get id => widget.id;
   Shop get shop => journal.shop(id);
   bool opening = false;
+  bool checkingOut = false;
+  int selected = 0;
+
+  Future<void> leave() async {
+    if (checkingOut || opening) return;
+    final current = shop;
+    checkingOut = true;
+    try {
+      if (!await confirmStore(context, current: current) || !mounted) return;
+      await journal.checkOut(current);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
+    } on StaleSession {
+      if (mounted) {
+        notice(context, 'This check-in has already ended.', error: true);
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(context, 'Could not check out. Please try again.', error: true);
+      }
+    } finally {
+      checkingOut = false;
+    }
+  }
 
   @override
   void initState() {
@@ -37,17 +67,27 @@ class _DetailsState extends State<Details> {
   }
 
   Future<void> logVisit() async {
-    if (opening) return;
+    if (opening || checkingOut || shop.sessionId == null) return;
     opening = true;
     try {
+      final current = shop;
       final draft = await journal.store.draft(id);
-      if (!mounted) return;
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          current.sessionId != shop.sessionId) {
+        return;
+      }
       final saved = await panel<bool>(
         context,
         VisitForm(journal.store, shop, draft),
+        enableDrag: false,
       );
+      if (!mounted) return;
       await journal.refresh(id);
-      if (mounted && saved == true) notice(context, 'Saved offline to device');
+      if (mounted && saved == true) {
+        setState(() => selected = 0);
+        notice(context, 'Saved offline to device');
+      }
     } catch (_) {
       if (mounted) {
         notice(context, 'Unable to read local visits. Try again.', error: true);
@@ -133,10 +173,10 @@ class _DetailsState extends State<Details> {
   }
 
   Widget _shopInfo(bool wide) {
-    final busy = shop.sync == SyncState.syncing;
+    final busy = journal.sync.syncingAll || shop.sync == SyncState.syncing;
     return Container(
-      padding: const EdgeInsets.all(19),
-      decoration: surface(),
+      padding: const EdgeInsets.all(22),
+      decoration: context.surface(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -152,7 +192,7 @@ class _DetailsState extends State<Details> {
                     const SizedBox(height: 5),
                     Text(
                       '${shop.area}  ·  ${shop.distance}',
-                      style: label(14, color: muted),
+                      style: label(14, color: context.sub),
                     ),
                   ],
                 ),
@@ -167,7 +207,7 @@ class _DetailsState extends State<Details> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 18, color: muted),
+                Icon(icon, size: 18, color: context.sub),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -181,24 +221,65 @@ class _DetailsState extends State<Details> {
           ],
           Container(
             decoration: BoxDecoration(
-              color: const Color(0xFFE4F4EB),
-              borderRadius: BorderRadius.circular(10),
+              color: context.positiveBg,
+              borderRadius: BorderRadius.circular(14),
             ),
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+            padding: EdgeInsets.fromLTRB(
+              14,
+              wide ? 7 : 14,
+              wide ? 7 : 16,
+              wide ? 7 : 14,
+            ),
             child: Row(
               children: [
-                const Icon(LucideIcons.mapPinCheck, size: 19, color: emerald),
-                const SizedBox(width: 8),
+                Icon(LucideIcons.mapPinCheck, size: 20, color: context.success),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    'Checked in · ${clockText(shop.checkedIn!)}',
-                    style: label(15, color: emerald),
+                  child: Wrap(
+                    direction: wide ? Axis.vertical : Axis.horizontal,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: wide
+                        ? WrapCrossAlignment.start
+                        : WrapCrossAlignment.center,
+                    spacing: wide ? 1 : 8,
+                    children: [
+                      Text(
+                        'Checked in',
+                        style: label(14, color: context.success),
+                      ),
+                      Text(
+                        clockText(shop.checkedIn!),
+                        style: label(
+                          15,
+                          color: context.success,
+                          weight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                if (wide)
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: leave,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 13,
+                        ),
+                        foregroundColor: context.success,
+                      ),
+                      icon: const Icon(LucideIcons.logOut, size: 17),
+                      label: const Text(
+                        'Check out',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Row(
             children: [
               Expanded(
@@ -228,7 +309,7 @@ class _DetailsState extends State<Details> {
           const SizedBox(height: 10),
           Text(
             'Demo sync · Your data stays on this device',
-            style: label(12.5, color: muted),
+            style: label(12.5, color: context.sub),
             textAlign: TextAlign.center,
           ),
           if (wide) ...[const SizedBox(height: 18), _addButton()],
@@ -246,6 +327,7 @@ class _DetailsState extends State<Details> {
 
   Widget _list(bool wide) {
     final history = journal.history(id);
+    final products = catalogs[id] ?? const <Product>[];
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(
         wide ? 4 : 16,
@@ -253,39 +335,51 @@ class _DetailsState extends State<Details> {
         wide ? 20 : 16,
         44 + MediaQuery.paddingOf(context).bottom,
       ),
-      itemCount: 1 + (history.isEmpty ? 1 : history.length),
+      itemCount:
+          1 +
+          (selected == 1
+              ? products.length
+              : history.isEmpty
+              ? 1
+              : history.length),
       itemBuilder: (context, index) {
         if (index == 0) {
           return Column(
             children: [
               if (!wide) ...[_shopInfo(false), const SizedBox(height: 26)],
-              Row(
-                children: [
-                  Expanded(child: Text('Visit history', style: heading(24))),
-                  Text(
-                    '${history.length} ${history.length == 1 ? 'entry' : 'entries'}',
-                    style: mono(13),
-                  ),
-                ],
+              JournalTabs(
+                labels: const ['Visit history', 'Products'],
+                icons: const [LucideIcons.history, LucideIcons.packageOpen],
+                selected: selected,
+                onSelect: (i) => setState(() => selected = i),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
             ],
+          );
+        }
+        if (selected == 1) {
+          final product = products[index - 1];
+          return ProductCard(
+            journal,
+            shop,
+            product,
+            key: ValueKey(product.sku),
           );
         }
         if (history.isEmpty) {
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 35),
-            decoration: surface(shadow: false),
+            decoration: context.surface(shadow: false),
             child: Column(
               children: [
-                const Icon(LucideIcons.notebookPen, color: muted, size: 31),
+                Icon(LucideIcons.notebookPen, color: context.sub, size: 31),
                 const SizedBox(height: 12),
                 Text('No visits yet', style: heading(19)),
                 const SizedBox(height: 5),
                 Text(
                   'Log your first visit to start this shop’s history.',
                   textAlign: TextAlign.center,
-                  style: label(14, color: muted, weight: FontWeight.w400),
+                  style: label(14, color: context.sub, weight: FontWeight.w400),
                 ),
               ],
             ),
@@ -307,7 +401,17 @@ class _DetailsState extends State<Details> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: journal,
     builder: (context, _) {
-      if (shop.checkedIn == null) return const Scaffold();
+      if (shop.checkedIn == null) {
+        return Shell(
+          journal: journal,
+          detail: true,
+          child: Center(
+            child: checkingOut
+                ? const CircularProgressIndicator()
+                : const Text('This check-in has ended.'),
+          ),
+        );
+      }
       final wide =
           MediaQuery.sizeOf(context).width > 800 &&
           MediaQuery.textScalerOf(context).scale(14) < 18;
@@ -320,7 +424,38 @@ class _DetailsState extends State<Details> {
                 top: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 9, 16, 12),
-                  child: _addButton(),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        flex: 2,
+                        fit: FlexFit.tight,
+                        child: OutlinedButton.icon(
+                          onPressed: leave,
+                          icon: MediaQuery.sizeOf(context).width < 370
+                              ? null
+                              : const Icon(LucideIcons.logOut, size: 17),
+                          label: const Text(
+                            'Check out',
+                            textAlign: TextAlign.center,
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 52),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 12,
+                            ),
+                            side: BorderSide(color: context.accent),
+                            textStyle: label(15, weight: FontWeight.w700),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 3, child: _addButton()),
+                    ],
+                  ),
                 ),
               ),
         child: wide

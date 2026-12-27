@@ -108,6 +108,7 @@ class MockDataSeeder {
     ];
     await store.db.transaction((tx) async {
       if (reset) {
+        await tx.delete('payments');
         await tx.delete('shops');
       } else if ((await tx.query(
         'shops',
@@ -127,6 +128,8 @@ class MockDataSeeder {
           'distance_label': meters < 1000 ? '$meters m' : '${meters / 1000} km',
         });
       }
+      // The sample route and owner records represent already-loaded data.
+      await tx.delete('sync_records');
       for (final (i, (id, at, outcome, note, code)) in visits.indexed) {
         final stamp = at.millisecondsSinceEpoch;
         final checkin = at

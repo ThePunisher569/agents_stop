@@ -15,7 +15,7 @@ const titleFont = 'Space Grotesk';
 const monoFont = 'JetBrains Mono';
 const cardEdge = BorderSide(color: ink, width: 1.4);
 
-TextStyle heading(double size, {Color color = ink}) => TextStyle(
+TextStyle heading(double size, {Color? color}) => TextStyle(
   fontSize: size,
   fontFamily: titleFont,
   fontWeight: FontWeight.w700,
@@ -25,7 +25,7 @@ TextStyle heading(double size, {Color color = ink}) => TextStyle(
 );
 TextStyle label(
   double size, {
-  Color color = ink,
+  Color? color,
   FontWeight weight = FontWeight.w600,
 }) => TextStyle(
   fontFamily: 'DM Sans',
@@ -34,69 +34,124 @@ TextStyle label(
   color: color,
   height: 1.32,
 );
-TextStyle mono(double size, {Color color = muted}) => TextStyle(
+TextStyle mono(double size, {Color? color}) => TextStyle(
   fontSize: size,
   fontWeight: FontWeight.w500,
   fontFamily: monoFont,
   color: color,
   height: 1.35,
 );
-BoxDecoration surface({
-  Color color = white,
-  double corner = 15,
-  bool shadow = true,
-}) => BoxDecoration(
-  color: color,
-  borderRadius: BorderRadius.circular(corner),
-  border: Border.all(color: ink, width: 1.4),
-  boxShadow: shadow
-      ? const [BoxShadow(color: ink, offset: Offset(1.6, 2.5))]
-      : null,
-);
 
-ThemeData journalTheme() {
+extension JournalColors on BuildContext {
+  ColorScheme get palette => Theme.of(this).colorScheme;
+  bool get dark => Theme.of(this).brightness == Brightness.dark;
+  Color get fg => palette.onSurface;
+  Color get card => palette.surface;
+  Color get sub => palette.onSurfaceVariant;
+  Color get accent => palette.primary;
+  Color get signal => palette.secondary;
+  Color get success => dark ? const Color(0xFF89E0BC) : emerald;
+  Color get line => palette.outlineVariant;
+  Color get soft => dark ? const Color(0xff2a3834) : const Color(0xfff3f4f0);
+  Color get positiveBg =>
+      dark ? const Color(0xff1e4236) : const Color(0xffe3f5eb);
+  Color get selected => dark ? const Color(0xff326354) : forest;
+  BoxDecoration surface({
+    Color? color,
+    double corner = 18,
+    bool shadow = true,
+    bool active = false,
+  }) => BoxDecoration(
+    color: color ?? card,
+    borderRadius: BorderRadius.circular(corner),
+    border: Border.all(
+      color: active
+          ? success
+          : dark
+          ? const Color(0xff43544d)
+          : const Color(0xffd7dcd5),
+      width: active ? 2 : 1.25,
+    ),
+    boxShadow: shadow
+        ? [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.16 : .045),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.22 : .10),
+              offset: const Offset(0, 1.75),
+            ),
+          ]
+        : null,
+  );
+}
+
+ThemeData journalTheme({bool dark = false}) {
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: forest,
+        brightness: dark ? Brightness.dark : Brightness.light,
+      ).copyWith(
+        primary: dark ? const Color(0xFF9CDEC1) : forest,
+        secondary: dark ? const Color(0xFFFF9878) : brick,
+        surface: dark ? const Color(0xff1c2926) : white,
+        onSurface: dark ? const Color(0xfff5f5ed) : ink,
+        onSurfaceVariant: dark ? const Color(0xffb3c3bc) : muted,
+        outlineVariant: dark ? const Color(0xff41514c) : rule,
+      );
   final outline = OutlineInputBorder(
-    borderSide: const BorderSide(color: ink, width: 1.35),
-    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(
+      color: dark ? const Color(0xff657971) : const Color(0xffb1bcb6),
+      width: 1.25,
+    ),
+    borderRadius: BorderRadius.circular(15),
   );
   return ThemeData(
     fontFamily: 'DM Sans',
+    colorScheme: scheme,
     visualDensity: VisualDensity.standard,
     materialTapTargetSize: MaterialTapTargetSize.padded,
-    scaffoldBackgroundColor: paper,
-    colorScheme: ColorScheme.fromSeed(seedColor: forest).copyWith(
-      primary: forest,
-      secondary: brick,
-      surface: white,
-      onSurface: ink,
+    scaffoldBackgroundColor: dark ? const Color(0xff101917) : paper,
+    dividerColor: scheme.outlineVariant,
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        foregroundColor: scheme.primary,
+      ),
     ),
-    dividerColor: rule,
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
-        textStyle: label(14),
+        textStyle: label(15),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: white,
-      hintStyle: label(14, color: muted, weight: FontWeight.w400),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      fillColor: dark ? const Color(0xff15211e) : white,
+      hintStyle: label(
+        15,
+        color: scheme.onSurfaceVariant,
+        weight: FontWeight.w400,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 19, vertical: 18),
       border: outline,
       enabledBorder: outline,
       focusedBorder: outline.copyWith(
-        borderSide: const BorderSide(color: forest, width: 2.2),
+        borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(
+    snackBarTheme: SnackBarThemeData(
       backgroundColor: forest,
       actionTextColor: straw,
       behavior: SnackBarBehavior.floating,
-      contentTextStyle: TextStyle(
-        fontFamily: 'DM Sans',
-        color: white,
-        fontWeight: FontWeight.w600,
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      contentTextStyle: label(14, color: white),
     ),
   );
 }

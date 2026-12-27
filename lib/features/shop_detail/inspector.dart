@@ -43,7 +43,7 @@ class _InspectorState extends State<Inspector> {
       builder: (context) => AlertDialog(
         title: Text('Reset demo data?', style: heading(22)),
         content: const Text(
-          'This permanently removes all visits, photos and drafts on this device and restores the sample route.',
+          'This permanently removes all visits, drafts, photos, store sessions, basket items and payment logs on this device and restores the sample route.',
         ),
         actions: [
           TextButton(
@@ -52,7 +52,7 @@ class _InspectorState extends State<Inspector> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text('Reset data', style: label(14, color: brick)),
+            child: Text('Reset data', style: label(14, color: context.signal)),
           ),
         ],
       ),
@@ -86,7 +86,7 @@ class _InspectorState extends State<Inspector> {
           const SizedBox(height: 7),
           Text(
             'Simulated HTTP responses. No data is uploaded.',
-            style: label(14, color: muted),
+            style: label(14, color: context.sub),
           ),
           const SizedBox(height: 20),
           Text('Recent attempts', style: label(15, weight: FontWeight.w700)),
@@ -114,20 +114,23 @@ class _InspectorState extends State<Inspector> {
                               : 'HTTP ${row['code']}',
                           style: mono(
                             13,
-                            color: row['code'] == 200 ? emerald : brick,
+                            color: row['code'] == 200
+                                ? context.success
+                                : context.signal,
                           ),
                         ),
                         Text('${row['latency']} ms', style: mono(12)),
                         Text('× ${row['quantity']}', style: mono(12)),
                       ],
                     ),
-                    const Divider(height: 24, color: rule),
+                    Divider(height: 28, color: context.line),
                   ],
                 ],
               );
             },
           ),
-          if (error != null) Text(error!, style: label(14, color: brick)),
+          if (error != null)
+            Text(error!, style: label(14, color: context.signal)),
           if (widget.journal.resetDemo != null)
             Align(
               alignment: Alignment.centerLeft,

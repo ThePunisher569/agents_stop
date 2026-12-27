@@ -1,3 +1,5 @@
+import 'package:field_journal/core/commerce.dart';
+import 'package:field_journal/core/database/store_operations.dart';
 import 'package:field_journal/core/database/journal_db.dart';
 import 'package:field_journal/core/models.dart';
 import 'package:field_journal/core/seed/mock_data_seeder.dart';
@@ -29,13 +31,24 @@ void main() {
     expect(initial.length, 2);
     expect(await store.photo(initial.first.uuid), isNotEmpty);
     const draft = Draft(note: 'Keep me', outcome: 'Owner Busy');
-    await store.submit(shops.first, draft);
+    await store.checkIn(1, now);
+    await store.submit((await store.shops(now)).first, draft);
     await store.writeDraft(2, draft);
     await seed.seed(clock: now);
     expect((await store.history(1)).length, 3);
     expect((await store.draft(2)).note, 'Keep me');
     expect((await store.db.query('visits')).length, 5);
+    final first = (await store.shops(now)).first;
+    await store.addProduct(first, 'rice');
+    await store.pay(await store.basketLines(), PaymentMethod.card);
+    await store.addProduct(first, 'tea');
     await seed.seed(clock: now, reset: true);
+    expect(
+      (await store.shops(now)).every((shop) => shop.sessionId == null),
+      isTrue,
+    );
+    expect(await store.basketLines(), isEmpty);
+    expect(await store.receipts(), isEmpty);
     expect((await store.db.query('visits')).length, 4);
     expect((await store.draft(2)).empty, true);
     expect((await store.attempts(1)).length, 2);

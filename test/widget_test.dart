@@ -11,7 +11,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width.toDouble(), 840);
       addTearDown(tester.view.reset);
-      final journal = (await tester.runAsync(fixture))!;
+      final journal = (await tester.runAsync(() => fixture(checkedIn: false)))!;
       addTearDown(journal.store.db.close);
       await tester.pumpWidget(
         MaterialApp(theme: journalTheme(), home: Dashboard(journal)),
@@ -32,7 +32,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Corner Market 2'), findsNothing);
       expect(find.text('Check in'), findsNothing);
-      await tester.tap(find.text('Online'));
+      await tester.tap(
+        width < 480 ? find.byTooltip('Online') : find.text('Online'),
+      );
       await tester.pumpAndSettle();
       expect(journal.sync.online, false);
       await tester.enterText(find.byType(TextField), 'zzzz');
@@ -41,6 +43,8 @@ void main() {
       await tester.tap(find.text('Show all nearby shops'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Corner Market 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-store')));
       await tester.pumpAndSettle();
       expect(find.text('Visit history'), findsOneWidget);
       if (find.text('Test visit').evaluate().isEmpty) {

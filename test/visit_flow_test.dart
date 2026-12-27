@@ -23,7 +23,7 @@ void main() {
         MaterialApp(theme: journalTheme(), home: Dashboard(journal)),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Corner Market 1'));
+      await tester.tap(find.text('Resume'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sync visits (1)'));
       await tester.pump();
@@ -66,7 +66,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Market 1');
       await tester.pumpAndSettle();
       expect(find.text('Corner Market 2'), findsNothing);
-      await tester.tap(find.text('Corner Market 1'));
+      await tester.tap(find.text('Resume'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sync visits (1)'));
       await tester.pumpAndSettle();
@@ -81,7 +81,11 @@ void main() {
       expect(visit.status, SyncState.synced);
       expect(visit.note, 'Corrected quantity');
       expect(find.text('Synced'), findsOneWidget);
-      expect(journal.pending, 0);
+      expect(journal.shop(1).pending, 0);
+      expect(
+        journal.pending,
+        1,
+      ); // The open check-in is synced from the dashboard.
     },
   );
 
@@ -112,8 +116,10 @@ void main() {
       await tester.enterText(note, 'Final edit');
       await tester.tap(find.text('Save visit'));
       await tester.pumpAndSettle();
-      expect(find.text('Final edit'), findsOneWidget);
       expect(journal.history(1).length, 2);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -360));
+      await tester.pumpAndSettle();
+      expect(find.text('Final edit'), findsOneWidget);
       expect(journal.history(1).first.checkin, stamp);
       expect(journal.history(1).first.status, SyncState.saved);
       expect(journal.shop(1).draft, isFalse);
@@ -126,13 +132,16 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.reset);
-      final journal = (await tester.runAsync(fixture))!;
+      final journal = (await tester.runAsync(() => fixture(checkedIn: false)))!;
       addTearDown(journal.store.db.close);
       await tester.pumpWidget(
         MaterialApp(theme: journalTheme(), home: Dashboard(journal)),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Check in'));
+      await tester.pumpAndSettle();
+      expect(journal.active, isNull);
+      await tester.tap(find.byKey(const ValueKey('confirm-store')));
       await tester.pumpAndSettle();
       expect(journal.lastOpenedId, 2);
       expect(journal.today, 1);

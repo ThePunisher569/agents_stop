@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:field_journal/core/database/journal_db.dart';
+import 'package:field_journal/core/database/store_operations.dart';
 import 'package:field_journal/core/models.dart';
 import 'package:field_journal/core/network/sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,15 @@ void main() {
     );
   });
   tearDown(() => db.db.close());
+
+  test('demo sync succeeds on 95 of 100 possible rolls', () {
+    final codes = List.generate(100, DemoTransport.statusForRoll);
+    expect(codes.where((code) => code == 200), hasLength(95));
+    expect(
+      codes.where((code) => code != 200),
+      unorderedEquals([400, 422, 500, 503, 503]),
+    );
+  });
 
   test(
     'only eligible records transition through syncing to timestamped 200',
@@ -97,7 +107,11 @@ void main() {
       expect((await sync.sync(1)).result, SyncResult.busy);
       final shops = await db.shops(DateTime.now());
       await db.submit(shops.first, const Draft(outcome: 'Owner Busy'));
-      await db.submit(shops.last, const Draft(outcome: 'Shop Closed'));
+      await db.checkIn(2, DateTime.now(), replacing: shops.first.sessionId);
+      await db.submit(
+        (await db.shops(DateTime.now())).last,
+        const Draft(outcome: 'Shop Closed'),
+      );
       sync.online = false;
       expect((await pending).result, SyncResult.offline);
       reply.complete(200);
